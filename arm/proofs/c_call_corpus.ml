@@ -132,7 +132,7 @@ let ccall_one_line s =
 
 let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
   let defs_dir = if defs_dir = "" then Filename.dirname out_tsv else defs_dir in
-  let proved = ref [] in
+  let proved = ref [] and kept = ref 0 in
   let files = List.sort compare (List.filter (fun f ->
       Filename.check_suffix f ".ml" &&
       not (List.mem f ["c_call.ml";"c_call_tactic.ml";"c_call_corpus.ml"]))
@@ -175,10 +175,18 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
                not(forall is_length_premise (hyp th))
             then failwith "internal: discharged theorem does not match";
             nhyps := length(hyp th);
-            proved := (name^(if res = "exact" then "_CCALL_EQUIV" else "_CCALL_IMP"),
-                       th) :: !proved;
+            (* A premise that survives is false for the real code (or the   *)
+            (* code is not available): the row is then not covered, and the *)
+            (* hypothetical theorem is not returned.                        *)
+            let form = res in
+            let res = if hyp th = [] then res else (incr kept; "not covered") in
+            if hyp th = [] then
+              proved := (name^(if res = "exact" then "_CCALL_EQUIV" else "_CCALL_IMP"),
+                         th) :: !proved;
             let why = String.concat "; "
-              ((if res = "exact" then [] else
+              ((if res = "not covered" then
+                  ["statement-form "^form^" proved only under a code-length premise that could not be discharged"]
+                else if res = "exact" then [] else
                   [String.sub k 11 (String.length k - 11)]) @ notes) in
             otok := toks (string_of_term tm); ctok := toks (string_of_term cc);
             res, why, string_of_term (rand(concl th))
@@ -204,4 +212,5 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
   let closed = filter (fun (_,th) -> hyp th = []) proved in
   Printf.printf "CORPUS theorems: %d, with no hypotheses: %d, code constants defined: %d\n%!"
     (length proved) (length closed) (length !ccall_code_lengths);
+  Printf.printf "CORPUS rows with an undischarged code-length premise (now not covered): %d\n%!" !kept;
   proved;;
