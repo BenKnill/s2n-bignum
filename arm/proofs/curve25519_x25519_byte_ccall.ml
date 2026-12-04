@@ -53,3 +53,14 @@ let CURVE25519_X25519_BYTE_SAFE_CCALL_EQUIV,CURVE25519_X25519_BYTE_SAFE_CCALL =
 
 Printf.printf "CCALL axioms: %s\n%!"
   (String.concat "; " (map string_of_thm (axioms())));;
+check_axioms ();;
+print_endline "CCALL check_axioms passed";;
+
+(* md5 of the source files this session was built from, as found on disk at *)
+(* run time (the binary runs from the repository root).                     *)
+List.iter (fun f ->
+    Printf.printf "CCALL md5 %s %s\n%!" f
+      (try Digest.to_hex (Digest.file f) with _ -> "unreadable"))
+  ["arm/proofs/c_call.ml"; "arm/proofs/c_call_tactic.ml";
+   "arm/proofs/c_call_restate.ml"; "arm/proofs/curve25519_x25519_byte_ccall.ml";
+   "arm/proofs/curve25519_x25519_byte.ml"];;
