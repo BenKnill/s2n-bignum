@@ -170,7 +170,7 @@ let x86_call_size t = rand(concl(x86_call_num t));;
 (* Recognize the upstream normal form. Any error below is a coverage result.
    Even a bad candidate can only count as exact if the separate tactic proves
    the equality with the original term on its left. *)
-let x86_c_call_form safe orig =
+let x86_c_call_form ?(lengths=[]) safe orig =
   let ev,rest = strip_exists orig in
   let safe = safe && ev <> [] in
   let vs,body = strip_forall rest in
@@ -211,12 +211,16 @@ let x86_c_call_form safe orig =
   let codelen = list_mk_icomb "LENGTH" [mc] in
   let size = match pclengths with [] -> codelen | [n] -> n
                    | _ -> failwith "multiple code intervals" in
+  let actual_size = if is_numeral size then
+    let n = rand(concl(PURE_REWRITE_CONV lengths codelen)) in
+    if is_numeral n then n else size
+    else size in
   let length_fact = if size = codelen then [] else
     if is_numeral size then
       (* Relocatable code can depend on quantified pc and table addresses.
          The length premise must hold at each such address. *)
       [list_mk_forall(filter (fun v -> vfree_in v codelen || vfree_in v size) vs,
-                      mk_eq(codelen,size))]
+                      mk_eq(codelen,actual_size))]
     else failwith "nonliteral code extent" in
   let is_stackbase t = is_binary "word_sub" t && lhand t = sp in
   let stackbases = union (find_terms is_stackbase h) (find_terms is_stackbase frame) in
@@ -258,8 +262,11 @@ let x86_c_call_form safe orig =
   let outputs = if safe then souts else filter ((<>) scratch) ranges in
   let inputs = if safe then sins else
     filter (fun r -> r <> code && not(mem r outputs)) (neighbours scratch) in
-  let expected = (if stack = `0` then [] else map (fun r -> scratch,r) (code::inputs))
-                 @ flat(map (fun oreg -> [oreg,code;oreg,stacked]) outputs) in
+  (* Preserve an upstream padded code region in the guard. The canonical
+     code exclusion then follows from the checked, shorter machine length. *)
+  let actual_code = mk_pair(entrypc,actual_size) in
+  let expected = (if stack = `0` then [] else map (fun r -> scratch,r) (actual_code::inputs))
+                 @ flat(map (fun oreg -> [oreg,actual_code;oreg,stacked]) outputs) in
   let covered t = try let a,b = dest_binary "nonoverlapping" t in
                       mem (a,b) expected || mem (b,a) expected
                   with Failure _ -> false in

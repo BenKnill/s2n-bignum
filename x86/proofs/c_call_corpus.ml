@@ -3,7 +3,7 @@
    come from this HOL session. Each successful proof has no hypotheses. *)
 needs "x86/proofs/c_call_equiv.ml";;
 
-let x86_call_check_corpus dir =
+let x86_call_check_corpus lengths dir =
   let sources = open_out (Filename.concat dir "loaded-md5.tsv") in
   List.iter (fun (name,digest) -> Printf.fprintf sources "%s\t%s\n" name (Digest.to_hex digest))
     !Hol_loader.loaded_files;
@@ -46,7 +46,7 @@ let x86_call_check_corpus dir =
          let orig = status "HOL parse or computed statement" (fun () -> quote quoted) in
          Hashtbl.add previous name orig;
          let safe = Filename.check_suffix name "_SAFE" in
-         let facts,form = status "translate" (fun () -> x86_c_call_form safe orig) in
+         let facts,form = status "translate" (fun () -> x86_c_call_form ~lengths safe orig) in
          let g = itlist (curry mk_imp) facts (mk_eq(orig,form)) in
          let th,goal,classif,detail = try
            prove(g,X86_C_CALL_EQUIV_TAC),g,"exact","statement schema"
@@ -58,14 +58,19 @@ let x86_call_check_corpus dir =
                  goal,"corollary","source trace bounds imply the C_CALL bounds; converse unproved"
              with Failure _ -> failwith ("equivalence: "^why) in
          if hyp th <> [] || not(aconv (concl th) goal) then failwith "unexpected conclusion";
+         let discharged = rev_itlist
+           (fun f th -> MP th (prove(f,REWRITE_TAC lengths))) facts th in
+         let final = if classif="exact" then mk_eq(orig,form) else mk_imp(orig,form) in
+         if hyp discharged <> [] || not(aconv (concl discharged) final)
+         then failwith "undischarged length premise";
          if path = "x86/proofs/curve25519_x25519.ml" then
            Printf.fprintf demos "%s\n%s\n\n%!" name (display form);
          let typed t = fst(dest_var t)^":"^string_of_type(type_of t) in
          Printf.fprintf forms "%s\t%s\t%s\t%s\n%!" name classif
-           (clean(String.concat "; " (map typed (frees(concl th))))) (clean(display(concl th)));
+           (clean(String.concat "; " (map typed (frees(concl discharged))))) (clean(display(concl discharged)));
          let detail = if safe && not(is_exists orig) then
            detail^"; memory-only SAFE trace retained in state predicates" else detail in
-         let detail = if facts = [] then detail else "under "^String.concat ", " (map display facts) in
+         let detail = if facts = [] then detail else detail^"; discharged "^String.concat ", " (map display facts) in
          emit path loc name classif detail
        with Failure reason -> emit path loc name "not covered" reason
           | Not_found -> emit path loc name "not covered" "computed statement dependency unavailable")

@@ -18,13 +18,16 @@ export X86_CALL_RECEIPT="$d" LINE_EDITOR=env
   git status --porcelain --untracked-files=no
 } > "$d/host"
 python3 -I x86/proofs/c_call_inputs.py "$d" --hol-dir "$h" > "$d/extraction"
-make -C x86 mldsa/mldsa_rej_uniform_eta{2,4}_VARIABLE_TIME.{o,obj} > "$d/objects"
+make -C x86 mldsa/mldsa_rej_uniform_eta{2,4}_VARIABLE_TIME.{o,obj} \
+  curve25519/curve25519_x25519base{,_alt}.{o,obj} > "$d/objects"
 cat > "$d/session.ml" <<'HOL'
 use_file_raise_failure := true;;
 let () = try
-  loadt "x86/proofs/c_call_corpus.ml"
+  needs "x86/proofs/base.ml";
+  loadt "x86/proofs/c_call_corpus.ml";
+  loadt (Filename.concat (Sys.getenv "X86_CALL_RECEIPT") "literal_lengths.ml")
 with e -> prerr_endline (Printexc.to_string e); exit 1;;
-let () = try x86_call_check_corpus (Sys.getenv "X86_CALL_RECEIPT")
+let () = try x86_call_check_corpus x86_call_lengths (Sys.getenv "X86_CALL_RECEIPT")
 with e -> prerr_endline (Printexc.to_string e); exit 1;;
 exit 0;;
 HOL

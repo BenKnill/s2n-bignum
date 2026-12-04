@@ -61,6 +61,29 @@ def main():
         binding = ring[start:ring.index(";;", start) + 2]
         (dest / "ring_type.ml").write_text(binding + "\n")
         print("ring_tybij source SHA256", hashlib.sha256(binding.encode()).hexdigest())
+        # Evaluate only the upstream byte assertions, relocation definitions
+        # and trims. No instruction decoder or correctness proof is needed.
+        with (dest / "literal_lengths.ml").open("x") as ml:
+            names = []
+            for routine in ("curve25519_x25519base", "curve25519_x25519base_alt"):
+                path = Path("x86/proofs", routine + ".ml")
+                raw = path.read_text()
+                for suffix in ("body", "mc", "tmc", "windows_mc", "windows_tmc"):
+                    name = routine + "_" + suffix
+                    begin = re.search(r"^let " + name + r"(?=[ ,:])", raw, re.M)
+                    end = raw.index(";;", begin.end()) + 2
+                    ml.write(raw[begin.start():end] + "\n")
+                    if suffix != "body":
+                        names.append(name)
+            ml.write("""let x86_call_prove_length def =
+  let vs,_ = strip_forall (concl def) in
+  let len = AP_TERM `LENGTH:byte list->num` (SPEC_ALL def) in
+  GENL vs (CONV_RULE (RAND_CONV
+    (REWRITE_CONV [LENGTH; LENGTH_APPEND; LENGTH_BYTELIST_OF_NUM;
+                   LENGTH_BYTELIST_OF_INT] THENC NUM_REDUCE_CONV)) len);;
+""")
+            ml.write("let x86_call_lengths = map x86_call_prove_length [" +
+                     "; ".join(names) + "];;\n")
     sample = None
     with (dest / "statements.tsv").open("x") as stream:
         for path in sorted(Path("x86").rglob("*.ml")):
