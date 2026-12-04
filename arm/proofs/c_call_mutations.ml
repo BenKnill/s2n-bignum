@@ -98,3 +98,65 @@ let ccall_mutation_run file out =
     Printf.printf "MUTATION %s: %s\n%!" desc result)
     ccall_x25_mutations;
   close_out oc;;
+
+(* ------------------------------------------------------------------------- *)
+(* Non-vacuity for the _AT form (arm/proofs/c_call_at.ml): mutants of        *)
+(* statements that need it (PC-relative tables, code disjoint from a         *)
+(* read-only table), each related by the _AT tactic to the _AT form of the   *)
+(* UNMUTATED statement.  All are expected to fail.                           *)
+(* ------------------------------------------------------------------------- *)
+
+let ccall_at_mutations =
+  let r1 = ccall_replace_once in
+  let xb = "arm/proofs/curve25519_x25519base.ml", "CURVE25519_X25519BASE_SUBROUTINE_CORRECT"
+  and xbs = "arm/proofs/curve25519_x25519base_byte.ml", "CURVE25519_X25519BASE_BYTE_SUBROUTINE_SAFE"
+  and cr = "arm/proofs/bignum_copy_row_from_table.ml", "BIGNUM_COPY_ROW_FROM_TABLE_SUBROUTINE_CORRECT"
+  and crs = "arm/proofs/bignum_copy_row_from_table.ml", "BIGNUM_COPY_ROW_FROM_TABLE_SUBROUTINE_SAFE" in
+ [xb, "A01 table address side condition at pc + 0x34 instead of pc + 0x30",
+    (fun s -> r1 s "word(pc + 0x30)" "word(pc + 0x34)");
+  xb, "A02 table size 48576 -> 48000 in the frame separation",
+    (fun s -> r1 s "(word tables,48576); (res,32)" "(word tables,48000); (res,32)");
+  xb, "A03 code relocated against another table address",
+    (fun s -> r1 s "(curve25519_x25519base_mc pc tables)" "(curve25519_x25519base_mc pc (tables + 64))");
+  xb, "A04 swap the two arguments in C_ARGUMENTS",
+    (fun s -> r1 s "C_ARGUMENTS [res; scalar]" "C_ARGUMENTS [scalar; res]");
+  xb, "A05 return address read from X29 instead of X30",
+    (fun s -> r1 s "read X30 s = returnaddress" "read X29 s = returnaddress");
+  cr, "A06 table/code separation covers only one row of the table",
+    (fun s -> r1 s "(table, 8 * val height * val width)" "(table, 8 * val height)");
+  cr, "A07 table/code separation for a table shifted by 8 bytes",
+    (fun s -> r1 s "(table, 8 * val height * val width)" "(word_add table (word 8), 8 * val height * val width)");
+  xbs, "A08 SAFE: table address side condition at pc + 0x11c instead of pc + 0x118",
+    (fun s -> r1 s "word(pc + 0x118)" "word(pc + 0x11c)");
+  crs, "A09 SAFE: table/code separation covers only one row of the table",
+    (fun s -> r1 s "(table,8 * val height * val width) /\\\n           nonoverlapping (z"
+                   "(table,8 * val height) /\\\n           nonoverlapping (z")];;
+
+let ccall_at_mutation_run out =
+  let oc = open_out out in
+  output_string oc "mutation\tresult\tdetail\n";
+  let failed = ref 0 in
+  List.iter (fun ((file,name),desc,mut) ->
+    let result,detail =
+      try
+        let txt = match assoc name (ccall_statements_of_file file) with
+                    Some t -> t | None -> failwith "no text" in
+        let orig = parse_term txt in
+        let cc = ccall_of_arm_at orig in
+        let ths = map ASSUME (ccall_length_hyps_gen orig) in
+        ignore(CCALL_EQUIV_ARM_AT ths orig cc);   (* the unmutated row is proved *)
+        let mtm = parse_term (mut txt) in
+        if aconv mtm orig then "INVALID MUTANT","mutant equals the original" else
+        let mths = map ASSUME (ccall_length_hyps_gen mtm) in
+        (try let th,k = CCALL_EQUIV_ARM_AT (ths @ mths) mtm cc in
+             if String.sub k 0 5 = "exact"
+             then "PROVED EXACT (non-vacuity failure)", ccall_one_line(string_of_term(concl th))
+             else "corollary proved", ccall_one_line k
+         with Failure m -> incr failed; "tactic failed", ccall_one_line m)
+      with Failure m -> "INVALID MUTANT", ccall_one_line m
+         | e -> "INVALID MUTANT", Printexc.to_string e in
+    Printf.fprintf oc "%s\t%s\t%s\n%!" desc result detail;
+    Printf.printf "MUTATION-AT %s: %s\n%!" desc result)
+    ccall_at_mutations;
+  close_out oc;
+  Printf.printf "MUTATION-AT tactic failed on %d of %d\n%!" !failed (length ccall_at_mutations);;

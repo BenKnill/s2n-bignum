@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # From the repository root:  bash arm/proofs/c_call_run_corpus.sh HOLDIR NEW_DIR
 # One cold HOL Light process (nice 19, /usr/bin/time -v): base, corpus check with
-# code-length discharge, mutations, axioms.  Every verdict is produced by HOL;
+# code-length discharge, plain and _AT forms, mutations, axioms.  Every verdict is produced by HOL;
 # this script only assembles the object files and records host facts.
 set -u
 test "$#" -eq 2 || { echo "usage: $0 HOLDIR NEW_DIR" >&2; exit 2; }
@@ -36,6 +36,7 @@ ignore(Sys.command "date -u +STAMP_corpus_end_%FT%TZ");;
 Printf.printf "CPU corpus %f\n%!" (Sys.time() -. ccall_t0);;
 let ccall_t1 = Sys.time();;
 ccall_mutation_run "arm/proofs/curve25519_x25519_byte.ml" "$R/mutations.tsv";;
+ccall_at_mutation_run "$R/mutations-at.tsv";;
 ignore(Sys.command "date -u +STAMP_mutations_end_%FT%TZ");;
 Printf.printf "CPU mutations %f\n%!" (Sys.time() -. ccall_t1);;
 let () =
