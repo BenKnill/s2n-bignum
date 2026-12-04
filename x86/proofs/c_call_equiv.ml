@@ -212,7 +212,11 @@ let x86_c_call_form safe orig =
   let size = match pclengths with [] -> codelen | [n] -> n
                    | _ -> failwith "multiple code intervals" in
   let length_fact = if size = codelen then [] else
-    if is_numeral size then [mk_eq(codelen,size)]
+    if is_numeral size then
+      (* Relocatable code can depend on quantified pc and table addresses.
+         The length premise must hold at each such address. *)
+      [list_mk_forall(filter (fun v -> vfree_in v codelen || vfree_in v size) vs,
+                      mk_eq(codelen,size))]
     else failwith "nonliteral code extent" in
   let is_stackbase t = is_binary "word_sub" t && lhand t = sp in
   let stackbases = union (find_terms is_stackbase h) (find_terms is_stackbase frame) in

@@ -4,6 +4,10 @@
 needs "x86/proofs/c_call_equiv.ml";;
 
 let x86_call_check_corpus dir =
+  let sources = open_out (Filename.concat dir "loaded-md5.tsv") in
+  List.iter (fun (name,digest) -> Printf.fprintf sources "%s\t%s\n" name (Digest.to_hex digest))
+    !Hol_loader.loaded_files;
+  close_out sources;
   if not(can get_type_arity "ring") then loadt (Filename.concat dir "ring_type.ml");
   let previous = Hashtbl.create 2048 in
   let quote text =
