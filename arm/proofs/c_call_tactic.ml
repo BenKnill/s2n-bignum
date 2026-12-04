@@ -384,7 +384,8 @@ let CCALL_SAFE_DIRECTIONS n1 n2 =
     let w = list_mk_abs(gparams,list_mk_comb(f,fargs')) in
     let b2w = vsubst [w,g] b2 in
     let th = recanon b2w in
-    if not(aconv (rand(concl th)) b1) then failwith "fwd: mismatch" else
+    if not(aconv (rand(concl th)) b1) then
+      failwith ("fwd: "^ccall_diff (rand(concl th)) b1) else
     let th1 = EQ_MP (SYM(TRANS th (ALPHA (rand(concl th)) b1))) (ASSUME b1) in
     let th2 = EXISTS (n2,w) th1 in
     DISCH n1 (CHOOSE (f,ASSUME n1) th2) in
@@ -408,7 +409,8 @@ let CCALL_SAFE_DIRECTIONS n1 n2 =
     let w = list_mk_abs(fparams,list_mk_comb(g,gargs')) in
     let b1w = vsubst [w,f] b1 in
     let th = recanon b1w in
-    if not(aconv (rand(concl th)) b2) then failwith "bwd: mismatch" else
+    if not(aconv (rand(concl th)) b2) then
+      failwith ("bwd: "^ccall_diff (rand(concl th)) b2) else
     let th1 = EQ_MP (SYM(TRANS th (ALPHA (rand(concl th)) b2))) (ASSUME b2) in
     let th2 = EXISTS (n1,w) th1 in
     DISCH n2 (CHOOSE (g,ASSUME n2) th2) in
