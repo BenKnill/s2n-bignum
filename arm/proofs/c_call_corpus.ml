@@ -10,7 +10,7 @@
 (* CCALL_EQUIV_ARM.  Run after arm/proofs/base.ml.                           *)
 (* ========================================================================= *)
 
-needs "arm/proofs/c_call_tactic.ml";;
+needs "arm/proofs/c_call_at.ml";;
 
 let ccall_read_file f =
   let ic = open_in_bin f in
@@ -81,7 +81,7 @@ let ccall_code_length defs_dir file name =
   let txt = ccall_code_def_text file name in
   let has sub = let ls = String.length sub and lt = String.length txt in
     let rec go j = j + ls <= lt && (String.sub txt j ls = sub || go (j+1)) in go 0 in
-  if not(has "define_assert_from_elf" || has "define_from_elf")
+  if not(has "from_elf")
   then failwith ("code constant "^name^" is not defined from an object file") else
   let f = Filename.concat defs_dir (name^".ml") in
   let oc = open_out f in output_string oc (txt^"\n"); close_out oc;
@@ -91,11 +91,23 @@ let ccall_code_length defs_dir file name =
      use_file_raise_failure := old;
      failwith ("loading "^f^": "^Printexc.to_string e));
   use_file_raise_failure := old;
-  let def = try find (fun th -> try fst(dest_const(lhs(concl th))) = name
+  let def = try find (fun th -> try fst(dest_const(fst(strip_comb(lhs(snd(strip_forall(concl th))))))) = name
                                 with Failure _ -> false) (definitions())
             with Failure _ -> failwith ("no definition of "^name^" after loading") in
-  let lth = CONV_RULE (RAND_CONV LENGTH_CONV)
-                      (AP_TERM `LENGTH:byte list->num` def) in
+  (* |- !args. LENGTH (mc args) = n  (args: pc, tables for relocated code) *)
+  let avs,_ = strip_forall(concl def) in
+  (* a definition stored as mc = \pc tables. ... is applied to its binders *)
+  let rec expand (vs,th) =
+    let r = rhs(concl th) in
+    if is_abs r then
+      let v = bndvar r in
+      expand (vs @ [v], CONV_RULE (RAND_CONV BETA_CONV) (AP_THM th v))
+    else vs,th in
+  let avs,eq = expand (avs, SPEC_ALL def) in
+  let lth = GENL avs (CONV_RULE (RAND_CONV (LENGTH_CONV ORELSEC
+              (REWRITE_CONV[LENGTH; LENGTH_APPEND; LENGTH_BYTELIST_OF_NUM;
+                             LENGTH_BYTELIST_OF_INT] THENC NUM_REDUCE_CONV)))
+                      (AP_TERM `LENGTH:byte list->num` eq)) in
   ccall_code_lengths := (name,lth) :: !ccall_code_lengths;
   lth;;
 
@@ -104,16 +116,20 @@ let ccall_code_length defs_dir file name =
 let ccall_discharge_lengths defs_dir file th goal =
   itlist (fun h (th,goal,notes) ->
     try
-      let v = rand(lhs h) in
+      let v = fst(strip_comb(rand(lhs(snd(strip_forall h))))) in
       let name = fst(if is_var v then dest_var v else dest_const v) in
       let lth = ccall_code_length defs_dir file name in
-      let c = rand(lhs(concl lth)) in
+      let c = fst(strip_comb(rand(lhs(snd(strip_forall(concl lth)))))) in
       let th',goal',h' =
         if is_var v then INST [c,v] th, vsubst [c,v] goal, vsubst [c,v] h
         else th,goal,h in
-      if not(aconv (concl lth) h') then
-        failwith ("object length differs: "^string_of_term(concl lth)) else
-      PROVE_HYP lth th', goal',
+      let lth' = if is_forall h' then
+                   (if aconv (concl lth) h' then EQ_MP (ALPHA (concl lth) h') lth
+                    else failwith ("object length differs: "^string_of_term(concl lth)))
+                 else PART_MATCH lhs lth (lhs h') in
+      if not(aconv (concl lth') h') then
+        failwith ("object length differs: "^string_of_term(concl lth')) else
+      PROVE_HYP lth' th', goal',
       notes @ ["discharged "^string_of_term h^" from the object file"]
     with Failure m ->
       th, goal, notes @ ["premise kept: "^string_of_term h^" ("^m^")"])
@@ -135,10 +151,10 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
   let proved = ref [] and kept = ref 0 in
   let files = List.sort compare (List.filter (fun f ->
       Filename.check_suffix f ".ml" &&
-      not (List.mem f ["c_call.ml";"c_call_tactic.ml";"c_call_corpus.ml"]))
+      not (List.mem f ["c_call.ml";"c_call_tactic.ml";"c_call_corpus.ml";"c_call_at.ml"]))
       (Array.to_list (Sys.readdir dir))) in
   let oc = open_out out_tsv and os = open_out out_stmts in
-  output_string oc "file\tname\tkind\tresult\tseconds\torig_tokens\tccall_tokens\thyps\treason\n";
+  output_string oc "file\tname\tkind\tresult\tseconds\torig_tokens\tccall_tokens\thyps\tform\treason\n";
   let counts = Hashtbl.create 8 in
   let bump k = Hashtbl.replace counts k (1 + try Hashtbl.find counts k with Not_found -> 0) in
   List.iter (fun f ->
@@ -148,7 +164,7 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
                     String.sub name (String.length name - 4) 4 = "SAFE"
                  then "SAFE" else "CORRECT" in
       let t0 = Sys.time() in
-      let otok = ref 0 and ctok = ref 0 and nhyps = ref (-1) in
+      let otok = ref 0 and ctok = ref 0 and nhyps = ref (-1) and cform = ref "" in
       let toks s = length (lex (explode s)) in
       let result,reason,cctxt =
         match txt with
@@ -157,9 +173,9 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
           try
             let tm = try parse_term txt with e ->
               failwith ("parse failure: "^Printexc.to_string e) in
-            let cc = try ccall_of_arm tm with Failure m -> failwith m in
-            let ths = map ASSUME (ccall_length_hyps tm) in
-            let th,k = CCALL_EQUIV_ARM ths tm cc in
+            let ths = map ASSUME (ccall_length_hyps_gen tm) in
+            let cc,th,k,cf = ccall_prove_statement ths tm in
+            cform := cf;
             (* sanity: the theorem is about exactly these two statements *)
             let goal = if String.sub k 0 5 = "exact" then mk_eq(tm,cc)
                        else mk_imp(tm,cc) in
@@ -169,6 +185,7 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
             let res = if String.sub k 0 5 = "exact" then "exact" else "corollary" in
             let th,goal',notes = ccall_discharge_lengths defs_dir path th goal in
             let is_length_premise h =
+              let h = snd(strip_forall h) in
               is_eq h && is_comb(lhs h) && is_numeral(rhs h) &&
               rator(lhs h) = `LENGTH:byte list->num` in
             if not(aconv (concl th) goal') ||
@@ -197,9 +214,9 @@ let ccall_corpus_run ?(defs_dir="") dir out_tsv out_stmts =
           | e -> "not covered", "exception: "^Printexc.to_string e, "" in
       let dt = Sys.time() -. t0 in
       bump (kind^" "^result);
-      Printf.fprintf oc "%s\t%s\t%s\t%s\t%.2f\t%d\t%d\t%s\t%s\n%!" f name kind result dt
+      Printf.fprintf oc "%s\t%s\t%s\t%s\t%.2f\t%d\t%d\t%s\t%s\t%s\n%!" f name kind result dt
         !otok !ctok (if !nhyps < 0 then "" else string_of_int !nhyps)
-        (ccall_one_line reason);
+        (if result = "not covered" then "" else !cform) (ccall_one_line reason);
       if cctxt <> "" then
         Printf.fprintf os "### %s %s\n%s\n\n%!" name result cctxt)
       (ccall_statements_of_file path)) files;
