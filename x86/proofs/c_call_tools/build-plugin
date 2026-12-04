@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Usage: build-plugin REPOSITORY HOL_LIGHT XPROOF_DIR
+set -euo pipefail
+test "$#" -eq 3
+repo=$(realpath "$1")
+h=$(realpath "$2")
+d=$(realpath "$3")
+cd "$repo"
+{
+  echo 'open Hol_lib;;'
+  echo 'open Xproof;;'
+  sed '/^needs "/d' x86/proofs/c_call{,_equiv}.ml x86/proofs/curve25519_x25519_c_call.ml
+  python3 - <<'PY'
+import re
+from pathlib import Path
+
+postlude = Path("x86/proofs/curve25519_x25519_c_call.ml").read_text()
+for name in re.findall(r"^let (CURVE25519_\w+) =", postlude, re.M):
+    print(f'let () = assert (hyp {name} = []); print_endline ("{name}: "^string_of_thm {name});;')
+print('let () = check_axioms(); print_endline "BEGIN HOL AXIOMS";')
+print('  List.iter (fun th -> print_endline (string_of_thm th)) (axioms());')
+print('  print_endline "END HOL AXIOMS"; print_endline "X25519 EQ_MP DEMONSTRATION COMPLETE";;')
+PY
+} > "$d/restatements.ml"
+nice -n 19 ocamlopt -pp "$("$h/hol.sh" -pp)" -I "$h" -I "$d" -w -a -shared \
+  -o "$d/restatements.cmxs" "$d/restatements.ml"
