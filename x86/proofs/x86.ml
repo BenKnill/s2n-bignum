@@ -7192,6 +7192,18 @@ let ADD_IBT_TAC_PARAMETRIZED bridge_th th =
        TRY (FIRST_X_ASSUM ACCEPT_TAC) THEN
        NONOVERLAPPING_TAC));;
 
+(* The conclusion constructed by the constant-code branch of ADD_IBT_RULE. *)
+let x86_ibt_statement trimctm fullmctm =
+  let rec adjust tm =
+    match tm with
+      Comb(Comb(Const(",",_),Comb(Const("word",_),Var("pc",_))) as rat,off)
+          when is_numeral off ->
+        mk_comb(rat,mk_numeral(num 4 +/ dest_numeral off))
+    | Comb(s,t) -> mk_comb(adjust s,adjust t)
+    | Abs(x,t) -> mk_abs(x,adjust t)
+    | _ -> if tm = trimctm then fullmctm else tm in
+  adjust;;
+
 (* For unparametrized (constant) mcs, ADD_IBT_RULE infers everything from
    the definitions. For parametrized mcs (e.g. `mc pc tables` produced by
    define_assert_relocs_from_elf + define_trimmed), the caller must supply
@@ -7239,15 +7251,7 @@ let ADD_IBT_RULE ?(bridge:thm option = None) th =
     let trimc =
       CONV_RULE (RAND_CONV TRIM_LIST_CONV)
        (GEN_REWRITE_RULE (RAND_CONV o RAND_CONV) [fullmc] trimcd) in
-    let rec adjust tm =
-      match tm with
-        Comb(Comb(Const(",",_),Comb(Const("word",_),Var("pc",_))) as rat,off)
-            when is_numeral off ->
-          mk_comb(rat,mk_numeral(num 4 +/ dest_numeral off))
-      | Comb(s,t) -> mk_comb(adjust s,adjust t)
-      | Abs(x,t) -> mk_abs(x,adjust t)
-      | _ -> if tm = trimctm then fullmctm else tm in
-    prove(adjust (concl th), ADD_IBT_TAC fullmc trimc th)
+    prove(x86_ibt_statement trimctm fullmctm (concl th), ADD_IBT_TAC fullmc trimc th)
   | Some bridge_th, _ ->
     (* Parametrized path: read mc/tmc head constants from the bridge, sanity-
        check the tmc head matches the input theorem, then bump every numeric
