@@ -181,9 +181,17 @@ let rec CCALL_CONJ_DEEP_CONV tm =
   (SUB_CONV CCALL_CONJ_DEEP_CONV THENC TRY_CONV CCALL_CONJ_CANON_CONV) tm;;
 
 (* Basic normalization applied everywhere *)
+let CCALL_REGION_SIZE_CONV =
+  let rty = `:int64#num` in
+  ONCE_DEPTH_CONV (fun t ->
+    if is_pair t && type_of t = rty
+    then RAND_CONV (CHANGED_CONV NUM_NORMALIZE_CONV) t
+    else failwith "not a region");;
+
 let CCALL_BASIC_CONV ths =
-  REWRITE_CONV(ths @ [bignum; ALL; APPEND; MAP]) THENC
+  REWRITE_CONV(ths @ [bignum; ALL; ALLPAIRS; PAIRWISE; APPEND; MAP]) THENC
   ccall_numeral_args_conv THENC
+  TRY_CONV CCALL_REGION_SIZE_CONV THENC
   REWRITE_CONV[CCALL_NONOVERLAPPING_0; CCALL_MAYCHANGE_BYTES0;
                CCALL_MAYCHANGE_NIL; CCALL_DISJ_IDEM; NOT_CLAUSES;
                IMP_CLAUSES; AND_CLAUSES; COND_CLAUSES] THENC
@@ -304,11 +312,6 @@ let ccall_diff n1 n2 =
                   let h,e = if is_imp b then dest_imp b else `T`,b in
                   vs,h,e in
     let v1,h1,e1 = strip n1 and v2,h2,e2 = strip n2 in
-    if not(set_eq v1 v2) then
-      "quantified variables differ: orig-only {"^
-      String.concat "," (map (fst o dest_var) (subtract v1 v2))^"} ccall-only {"^
-      String.concat "," (map (fst o dest_var) (subtract v2 v1))^"}"
-    else
     let c1 = conjuncts h1 and c2 = conjuncts h2 in
     let m1 = filter (fun c -> not(exists (aconv c) c2)) c1
     and m2 = filter (fun c -> not(exists (aconv c) c1)) c2 in
@@ -317,9 +320,14 @@ let ccall_diff n1 n2 =
       "] ccall-only ["^String.concat "; " (map s m2)^"]"
     else
     let [_;p1;q1;f1] = snd(strip_comb e1) and [_;p2;q2;f2] = snd(strip_comb e2) in
+    if not(aconv f1 f2) then "frames differ: orig "^s f1^" ccall "^s f2 else
+    if not(set_eq v1 v2) then
+      "quantified variables differ: orig-only {"^
+      String.concat "," (map (fst o dest_var) (subtract v1 v2))^"} ccall-only {"^
+      String.concat "," (map (fst o dest_var) (subtract v2 v1))^"}"
+    else
     if not(aconv p1 p2) then "preconditions differ" else
     if not(aconv q1 q2) then "postconditions differ" else
-    if not(aconv f1 f2) then "frames differ: orig "^s f1^" ccall "^s f2 else
     "normal forms differ"
   with _ -> "normal forms differ (unparsed)";;
 
@@ -404,8 +412,23 @@ let CCALL_SAFE_DIRECTIONS n1 n2 =
     let th1 = EQ_MP (SYM(TRANS th (ALPHA (rand(concl th)) b2))) (ASSUME b2) in
     let th2 = EXISTS (n1,w) th1 in
     DISCH n2 (CHOOSE (g,ASSUME n2) th2) in
-  (try Some(fwd()) with Failure _ -> None),
-  (try Some(bwd()) with Failure _ -> None);;
+  (try Some(fwd()),"" with Failure m -> None,m),
+  (try Some(bwd()),"" with Failure m -> None,m);;
+
+(* A lighter normal form (no pushing into preconditions) for reasons only *)
+let CCALL_LITE_CONV ths tm =
+  let body t = (CCALL_BASIC_CONV ths THENC CCALL_PRENEX_CONV THENC
+                CCALL_BASIC_CONV [] THENC
+                (fun t -> CCALL_FORALL_PERM_CONV
+                            (ccall_var_order(fst(strip_forall t))) t)) t in
+  (CCALL_UNFOLD_CONV THENC CCALL_PRENEX_CONV THENC TRY_CONV SKOLEM_CONV THENC
+   (fun t -> if is_exists t then BINDER_CONV body t else body t)) tm;;
+
+let ccall_reason ths orig cc =
+  try let l1 = rand(concl(CCALL_NORM_CONV ths orig))
+      and l2 = rand(concl(CCALL_NORM_CONV ths cc)) in
+      ccall_diff l1 l2
+  with Failure m -> "normal forms differ ("^m^")";;
 
 let CCALL_EQUIV_ARM ths orig cc =
   let th1 = CCALL_NORM_CONV ths orig and th2 = CCALL_NORM_CONV ths cc in
@@ -414,19 +437,22 @@ let CCALL_EQUIV_ARM ths orig cc =
     TRANS (TRANS th1 (ALPHA n1 n2)) (SYM th2), "exact"
   else if is_exists n1 && is_exists n2 then
     match CCALL_SAFE_DIRECTIONS n1 n2 with
-      Some f, Some b ->
+      (Some f,_), (Some b,_) ->
         let eq = IMP_ANTISYM_RULE f b in
         TRANS (TRANS th1 eq) (SYM th2), "exact"
-    | Some f, None ->
+    | (Some f,_), (None,m) ->
         let imp = IMP_TRANS (IMP_TRANS (fst(EQ_IMP_RULE th1)) f)
                             (snd(EQ_IMP_RULE th2)) in
-        imp, "corollary: f_events does not take every argument"
-    | _ -> failwith ("not covered: SAFE witness: "^ccall_diff n1 n2)
+        imp, "corollary: f_events correspondence only one way ("^m^")"
+    | (None,m),_ ->
+        let r = ccall_reason ths orig cc in
+        failwith ("not covered: "^(if r = "postconditions differ"
+                                  then "f_events correspondence: "^m else r))
   else
     let imp = try CCALL_COROLLARY n1 n2 with Failure _ ->
-      failwith ("not covered: "^ccall_diff n1 n2) in
+      failwith ("not covered: "^ccall_reason ths orig cc) in
     IMP_TRANS (IMP_TRANS (fst(EQ_IMP_RULE th1)) imp) (snd(EQ_IMP_RULE th2)),
-    "corollary: "^ccall_diff n1 n2;;
+    "corollary: "^ccall_reason ths orig cc;;
 
 (* ------------------------------------------------------------------------- *)
 (* Untrusted translator: original statement -> C_CALL statement.            *)
@@ -482,7 +508,8 @@ let ccall_of_arm tm =
         let a,k = dest_pair p in mk_pair(a,mk_binop `( * ):num->num->num` `8` k)
     | _ -> failwith ("translator: unexpected frame item "^string_of_term it) in
   let hyps =
-    let hs = if hyp = `T` then [] else conjuncts hyp in
+    let hyp' = rand(concl(REWRITE_CONV[ALLPAIRS; PAIRWISE; ALL; AND_CLAUSES] hyp)) in
+    let hs = if hyp' = `T` then [] else conjuncts hyp' in
     let expand h =
       if ccall_head_is "ALL" h && ccall_head_is "nonoverlapping" (rand(rator h)) &&
          can dest_list (rand h)
@@ -506,10 +533,10 @@ let ccall_of_arm tm =
                        Comb(Comb(Const(",,",_),abi),mc) when
                          abi = `MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI` &&
                          ccall_head_is "MAYCHANGE" mc -> dest_list(rand mc)
-                     | _ -> failwith "translator: frame not ABI ,, MAYCHANGE [..]")
+                     | _ -> failwith ("translator: frame is not ABI ,, MAYCHANGE [memory ..]: "^string_of_term frame))
                   else if frame = `MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI`
                   then []
-                  else failwith "translator: frame not ABI ,, MAYCHANGE [..]" in
+                  else failwith ("translator: frame is not ABI ,, MAYCHANGE [memory ..]: "^string_of_term frame) in
       let regs = map region_of_item items in
       let fr = filter is_frame regs and outs = filter (not o is_frame) regs in
       let stack = match fr with [] -> `0` | [r] -> snd(dest_pair r)
@@ -565,11 +592,34 @@ let ccall_of_arm tm =
       (if pconj <> [] then failwith "translator: SAFE precondition has extra conjuncts";
        if exists (fun c -> not(is_exists c)) qconj || length qconj <> 1
        then failwith "translator: SAFE postcondition shape";
+       let fev = fst(dest_exists tm) in
+       let fapp = try find_term (fun t -> fst(strip_comb t) = fev &&
+                                   length(snd(strip_comb t)) =
+                                   length(fst(splitlist dest_fun_ty (type_of fev))))
+                                postb
+                  with Failure _ -> failwith "translator: no f_events application" in
+       let fargs = snd(strip_comb fapp) in
+       let n = length fargs in
+       let nfix = if stack = `0` then 2 else 3 in
+       if n < nfix then failwith "translator: f_events arity" else
+       let pub,fixed = chop_list (n - nfix) fargs in
+       if hd fixed <> pcv || last fixed <> rav ||
+          (nfix = 3 && not(mentions_sp(el 1 fixed)))
+       then failwith "translator: f_events arguments are not ... pc [frame] returnaddress" else
+       let fty = itlist (fun a ty -> mk_fun_ty (type_of a) ty) pub
+                  `:num->(int64#num)list->int64->uarch_event list` in
+       let fev' = mk_var(fst(dest_var fev),fty) in
        list_mk_comb(mk_const("C_CALL_ARM_SAFE",[]),
                     [mc;stack;args;rlist inputs;rlist outputs;
-                     if framed then `T` else `F`])) in
+                     (if framed then `T` else `F`);
+                     list_mk_comb(fev',pub)])) in
   let core = if resid = [] then core else mk_imp(list_mk_conj resid,core) in
-  list_mk_forall(vs',core);;
+  let res = list_mk_forall(vs',core) in
+  if is_safe then
+    let fev' = find (fun v -> fst(dest_var v) = fst(dest_var(fst(dest_exists tm))))
+                    (frees res) in
+    mk_exists(fev',res)
+  else res;;
 
 (* The code-length side condition for statements that write it as a literal *)
 let ccall_length_hyps tm =

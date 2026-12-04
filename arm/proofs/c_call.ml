@@ -8,8 +8,8 @@
 (*                                                                           *)
 (* Load after arm/proofs/base.ml.  Clause references are to the AAPCS64      *)
 (* ("Procedure Call Standard for the Arm 64-bit Architecture", release       *)
-(* 2025Q4, github.com/ARM-software/abi-aa, aapcs64.rst), section numbers as  *)
-(* rendered in that document:                                                *)
+(* 2026Q3, github.com/ARM-software/abi-aa, aapcs64/aapcs64.rst), section     *)
+(* numbers as rendered from that file (its section-numbering directive):     *)
 (*                                                                           *)
 (*  [6.8.2] Parameter passing rules: integer and pointer arguments go in     *)
 (*          x0..x7 in order ............................. C_ARGUMENTS args   *)
@@ -53,17 +53,19 @@ let C_CALL_ARM = new_definition
 
 (* ------------------------------------------------------------------------- *)
 (* The safety form (constant time and memory safety, as in common/safety.ml):*)
-(* the trace of microarchitectural events is a function of the arguments,   *)
-(* the entry PC, the frame and the return address only, and every access is *)
-(* inside the listed buffers.  `framed` = also the C_CALL_ARM frame         *)
-(* condition; ~framed = no frame condition (`\s s'. T`).                     *)
+(* the microarchitectural event trace is f_events pc frame returnaddress,   *)
+(* where the caller's statement passes f_events only the arguments the      *)
+(* trace may depend on (the public ones), and every access is inside the    *)
+(* listed buffers or the frame.  framed: also the C_CALL_ARM frame          *)
+(* condition; ~framed: no frame condition (\s s'. T).                       *)
 (* ------------------------------------------------------------------------- *)
 
 let C_CALL_ARM_SAFE = new_definition
  `C_CALL_ARM_SAFE (mc:byte list) (stack:num) (args:int64 list)
                   (inputs:(int64#num)list) (outputs:(int64#num)list)
-                  (framed:bool) <=>
-  ?f_events. !e pc stackpointer returnaddress.
+                  (framed:bool)
+                  (f_events:num->(int64#num)list->int64->uarch_event list) <=>
+  !e pc stackpointer returnaddress.
     let frame = if stack = 0 then []
                 else [word_sub stackpointer (word stack),stack] in
     (~(stack = 0) ==> aligned 16 stackpointer) /\
