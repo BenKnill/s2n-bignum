@@ -715,7 +715,7 @@ let WORD_RECIP_NOIBT_SUBROUTINE_CORRECT = prove
            read RSP s = stackpointer /\
            read (memory :> bytes64 stackpointer) s = returnaddress /\
            C_ARGUMENTS [a] s)
-      (\s. read RIP s = returnaddress /\
+      (\s. read RIP s = returnaddress /\ read RSP s = word_add stackpointer (word 8) /\
            (bit 63 a
             ==> &2 pow 64 + &(val(C_RETURN s)) < &2 pow 128 / &(val a) /\
                 &2 pow 128 / &(val a) <= &2 pow 64 + &(val(C_RETURN s)) + &1))
@@ -730,7 +730,7 @@ let WORD_RECIP_SUBROUTINE_CORRECT = prove
            read RSP s = stackpointer /\
            read (memory :> bytes64 stackpointer) s = returnaddress /\
            C_ARGUMENTS [a] s)
-      (\s. read RIP s = returnaddress /\
+      (\s. read RIP s = returnaddress /\ read RSP s = word_add stackpointer (word 8) /\
            (bit 63 a
             ==> &2 pow 64 + &(val(C_RETURN s)) < &2 pow 128 / &(val a) /\
                 &2 pow 128 / &(val a) <= &2 pow 64 + &(val(C_RETURN s)) + &1))
@@ -755,7 +755,7 @@ let WORD_RECIP_NOIBT_WINDOWS_SUBROUTINE_CORRECT = prove
                   read RSP s = stackpointer /\
                   read (memory :> bytes64 stackpointer) s = returnaddress /\
                   WINDOWS_C_ARGUMENTS [a] s)
-             (\s. read RIP s = returnaddress /\
+             (\s. read RIP s = returnaddress /\ read RSP s = word_add stackpointer (word 8) /\
                   (bit 63 a
                    ==> &2 pow 64 + &(val(WINDOWS_C_RETURN s)) <
                        &2 pow 128 / &(val a) /\
@@ -775,7 +775,7 @@ let WORD_RECIP_WINDOWS_SUBROUTINE_CORRECT = prove
                   read RSP s = stackpointer /\
                   read (memory :> bytes64 stackpointer) s = returnaddress /\
                   WINDOWS_C_ARGUMENTS [a] s)
-             (\s. read RIP s = returnaddress /\
+             (\s. read RIP s = returnaddress /\ read RSP s = word_add stackpointer (word 8) /\
                   (bit 63 a
                    ==> &2 pow 64 + &(val(WINDOWS_C_RETURN s)) <
                        &2 pow 128 / &(val a) /\
