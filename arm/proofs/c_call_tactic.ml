@@ -528,15 +528,16 @@ let ccall_of_arm tm =
   let same_addr r1 r2 = fst(dest_pair r1) = fst(dest_pair r2) in
   let stack, outputs, inputs, framed =
     if not is_safe then
-      let items = if ccall_head_is ",," frame then
-                    (match frame with
-                       Comb(Comb(Const(",,",_),abi),mc) when
-                         abi = `MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI` &&
-                         ccall_head_is "MAYCHANGE" mc -> dest_list(rand mc)
-                     | _ -> failwith ("translator: frame is not ABI ,, MAYCHANGE [memory ..]: "^string_of_term frame))
-                  else if frame = `MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI`
-                  then []
-                  else failwith ("translator: frame is not ABI ,, MAYCHANGE [memory ..]: "^string_of_term frame) in
+      let rec seqs t = match t with
+          Comb(Comb(Const(",,",_),a),b) -> a :: seqs b
+        | _ -> [t] in
+      let parts = seqs frame in
+      let bad () = failwith ("translator: frame is not ABI ,, MAYCHANGE [memory ..]: "^
+                             string_of_term frame) in
+      if hd parts <> `MAYCHANGE_REGS_AND_FLAGS_PERMITTED_BY_ABI` then bad() else
+      let items = flat(map (fun p -> if ccall_head_is "MAYCHANGE" p &&
+                                      can dest_list (rand p)
+                                   then dest_list(rand p) else bad()) (tl parts)) in
       let regs = map region_of_item items in
       let fr = filter is_frame regs and outs = filter (not o is_frame) regs in
       let stack = match fr with [] -> `0` | [r] -> snd(dest_pair r)
@@ -578,7 +579,13 @@ let ccall_of_arm tm =
   let mkpred cs sv = mk_abs(s, if cs = [] then `T` else vsubst [s,sv] (list_mk_conj cs)) in
   let P = mkpred pconj s0 and Q = mkpred qconj s1 in
   if not is_safe && exists ghost_bad [P;Q] then
-    failwith "translator: pre/post mentions pc/sp/returnaddress" else
+    let which = if ghost_bad P then "precondition" else "postcondition" in
+    let what = String.concat "/" (mapfilter (fun (v,n) ->
+                 if exists (vfree_in v) [P;Q] then n else fail())
+                 ([pcv,"pc"; rav,"returnaddress"] @
+                  (match spv with Some v -> [v,"stackpointer"] | None -> []))) in
+    failwith ("translator: "^which^" mentions "^what^
+              " (C_CALL_ARM's P and Q cannot see them)") else
   let rlist l = mk_list(l,`:int64#num`) in
   let drop = pcv :: rav :: (match spv with Some v -> [v] | None -> []) @
              (match ev with Some v -> [v] | None -> []) in

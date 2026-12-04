@@ -75,7 +75,7 @@ let ccall_x25_mutations =
 let ccall_mutation_run file out =
   let sts = ccall_statements_of_file file in
   let oc = open_out out in
-  output_string oc "id\tdescription\tresult\tdetail\n";
+  output_string oc "mutation\tresult\tdetail\n";
   List.iter (fun (kind,desc,mut) ->
     let name = "CURVE25519_X25519_BYTE_SUBROUTINE_"^kind in
     let txt = match assoc name sts with Some t -> t | None -> failwith "no text" in
