@@ -732,7 +732,7 @@ let BIGNUM_MONTSQR_P521_ALT_CORRECT = time prove
 let BIGNUM_MONTSQR_P521_ALT_NOIBT_SUBROUTINE_CORRECT = prove
  (`!z x n pc stackpointer returnaddress.
         ALL (nonoverlapping (z,8 * 9))
-            [(word pc,LENGTH bignum_montsqr_p521_alt_tmc); (word_sub stackpointer (word 112),128)] /\
+            [(word pc,LENGTH bignum_montsqr_p521_alt_tmc); (word_sub stackpointer (word 112),120)] /\
         ALL (nonoverlapping (word_sub stackpointer (word 112),112))
             [(word pc,LENGTH bignum_montsqr_p521_alt_tmc); (x,8 * 9)]
         ==> ensures x86
@@ -757,7 +757,7 @@ let BIGNUM_MONTSQR_P521_ALT_NOIBT_SUBROUTINE_CORRECT = prove
 let BIGNUM_MONTSQR_P521_ALT_SUBROUTINE_CORRECT = prove
  (`!z x n pc stackpointer returnaddress.
         ALL (nonoverlapping (z,8 * 9))
-            [(word pc,LENGTH bignum_montsqr_p521_alt_mc); (word_sub stackpointer (word 112),128)] /\
+            [(word pc,LENGTH bignum_montsqr_p521_alt_mc); (word_sub stackpointer (word 112),120)] /\
         ALL (nonoverlapping (word_sub stackpointer (word 112),112))
             [(word pc,LENGTH bignum_montsqr_p521_alt_mc); (x,8 * 9)]
         ==> ensures x86
