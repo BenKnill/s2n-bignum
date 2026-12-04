@@ -62,7 +62,7 @@ let ccall_corpus_run dir out_tsv out_stmts =
       not (List.mem f ["c_call.ml";"c_call_tactic.ml";"c_call_corpus.ml"]))
       (Array.to_list (Sys.readdir dir))) in
   let oc = open_out out_tsv and os = open_out out_stmts in
-  output_string oc "file\tname\tkind\tresult\tseconds\treason\n";
+  output_string oc "file\tname\tkind\tresult\tseconds\torig_tokens\tccall_tokens\treason\n";
   let counts = Hashtbl.create 8 in
   let bump k = Hashtbl.replace counts k (1 + try Hashtbl.find counts k with Not_found -> 0) in
   List.iter (fun f ->
@@ -72,6 +72,8 @@ let ccall_corpus_run dir out_tsv out_stmts =
                     String.sub name (String.length name - 4) 4 = "SAFE"
                  then "SAFE" else "CORRECT" in
       let t0 = Sys.time() in
+      let otok = ref 0 and ctok = ref 0 in
+      let toks s = length (lex (explode s)) in
       let result,reason,cctxt =
         match txt with
           None -> "not covered","statement is computed, not a literal term",""
@@ -93,6 +95,7 @@ let ccall_corpus_run dir out_tsv out_stmts =
                         (if ths = [] then "" else
                          "under "^string_of_term(concl(hd ths)))
                       else String.sub k 11 (String.length k - 11) in
+            otok := toks (string_of_term tm); ctok := toks (string_of_term cc);
             res, why, string_of_term cc
           with Failure m ->
             let m = if String.length m > 12 && String.sub m 0 12 = "not covered:"
@@ -101,8 +104,8 @@ let ccall_corpus_run dir out_tsv out_stmts =
           | e -> "not covered", "exception: "^Printexc.to_string e, "" in
       let dt = Sys.time() -. t0 in
       bump (kind^" "^result);
-      Printf.fprintf oc "%s\t%s\t%s\t%s\t%.2f\t%s\n%!" f name kind result dt
-        (ccall_one_line reason);
+      Printf.fprintf oc "%s\t%s\t%s\t%s\t%.2f\t%d\t%d\t%s\n%!" f name kind result dt
+        !otok !ctok (ccall_one_line reason);
       if cctxt <> "" then
         Printf.fprintf os "### %s %s\n%s\n\n%!" name result cctxt)
       (ccall_statements_of_file path)) files;
