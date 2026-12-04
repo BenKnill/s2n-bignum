@@ -3,7 +3,8 @@
    come from this HOL session. Each successful proof has no hypotheses. *)
 needs "x86/proofs/c_call_equiv.ml";;
 
-let x86_call_check_corpus lengths dir =
+let x86_call_collect_corpus lengths dir =
+  let proved = ref [] in
   let sources = open_out (Filename.concat dir "loaded-md5.tsv") in
   List.iter (fun (name,digest) -> Printf.fprintf sources "%s\t%s\n" name (Digest.to_hex digest))
     !Hol_loader.loaded_files;
@@ -71,7 +72,8 @@ let x86_call_check_corpus lengths dir =
          let detail = if safe && not(is_exists orig) then
            detail^"; memory-only SAFE trace retained in state predicates" else detail in
          let detail = if facts = [] then detail else detail^"; discharged "^String.concat ", " (map display facts) in
-         emit path loc name classif detail
+         emit path loc name classif detail;
+         proved := ("X86_C_CALL_SCHEMA_" ^ name, discharged) :: !proved
        with Failure reason -> emit path loc name "not covered" reason
           | Not_found -> emit path loc name "not covered" "computed statement dependency unavailable")
     | _ -> failwith "invalid corpus record" in
@@ -95,4 +97,12 @@ let x86_call_check_corpus lengths dir =
      | _ -> failwith "invalid mutation record");
   close_out table; close_out forms; close_out demos; close_out mutations;
   if !negatives < 10 then failwith "missing mutations";
-  check_axioms(); print_endline "X86 C_CALL CORPUS COMPLETE";;
+  check_axioms();
+  print_endline "BEGIN HOL AXIOMS";
+  List.iter (fun th -> print_endline (string_of_thm th)) (axioms());
+  print_endline "END HOL AXIOMS";
+  List.rev !proved;;
+
+let x86_call_check_corpus lengths dir =
+  ignore (x86_call_collect_corpus lengths dir);
+  print_endline "X86 C_CALL CORPUS COMPLETE";;
